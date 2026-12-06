@@ -1,0 +1,8 @@
+build/
+.dart_tool/
+.packages
+pubspec.lock
+*.iml
+.idea/
+android/local.properties
+ios/Pods/
