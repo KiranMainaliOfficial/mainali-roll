@@ -134,18 +134,18 @@ class DownloadsScreen extends StatelessWidget { const DownloadsScreen({super.key
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:queue, builder:(_,__) {
     final items=queue.active;
     return Column(crossAxisAlignment:CrossAxisAlignment.start, children:[ const Padding(padding:EdgeInsets.all(16), child:Text('Downloads', style:TextStyle(fontSize:22,fontWeight:FontWeight.bold))),
-      if(items.isEmpty) const Expanded(child:Center(child:Text('Nothing downloading yet.\nDownloads run inside the app and save\nto local storage. Progress shows here.', textAlign:TextAlign.center, style:TextStyle(height:1.6))))
+      if(items.isEmpty) const Expanded(child:Center(child:Text('Nothing downloading yet.\nYour torrent client downloads into\nmainali_roll/downloads; real progress\nfrom the files on disk shows here.', textAlign:TextAlign.center, style:TextStyle(height:1.6))))
       else Expanded(child:ListView.builder(itemCount:items.length, itemBuilder:(_,i)=>_DownloadTile(item:items[i]))) ]); }); }
 class SeedingScreen extends StatelessWidget { const SeedingScreen({super.key});
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:queue, builder:(_,__) {
     final items=queue.completed;
     return Column(crossAxisAlignment:CrossAxisAlignment.start, children:[ const Padding(padding:EdgeInsets.all(16), child:Text('Seeding', style:TextStyle(fontSize:22,fontWeight:FontWeight.bold))),
-      const Padding(padding:EdgeInsets.symmetric(horizontal:16), child:Text('Finished downloads seed from the app while it stays open — that is what keeps the network alive.')),
+      const Padding(padding:EdgeInsets.symmetric(horizontal:16), child:Text('Finished downloads seed from your torrent client — that is what keeps the network alive.')),
       if(items.isEmpty) const Expanded(child:Center(child:Text('Nothing finished yet.')))
       else Expanded(child:ListView.builder(itemCount:items.length, itemBuilder:(_,i)=>ListTile(title:Text(items[i].name, maxLines:2, overflow:TextOverflow.ellipsis), subtitle:Text(formatBytes(items[i].totalBytes)), trailing:IconButton(icon:const Icon(Icons.delete_outline), onPressed:()=>queue.remove(items[i]))))) ]); }); }
 String _dlStats(DownloadItem i){ final pct=(i.progress*100).toStringAsFixed(1); final base='$pct% · ${formatBytes(i.downloadedBytes)} / ${formatBytes(i.totalBytes)}';
-  if(i.status==DownloadStatus.downloading && i.downloadedBytes==0 && i.peers==0) return 'Fetching metadata — finding peers…';
-  return switch(i.status){ DownloadStatus.downloading=>'$base · ${formatBytes(i.speed.round())}/s · ${i.peers} peers', DownloadStatus.paused=>'$base · paused', DownloadStatus.failed=>'failed', DownloadStatus.completed=>'completed · ${formatBytes(i.totalBytes)}', _=>'$base · ${i.status.name}' }; }
+  if(i.status==DownloadStatus.downloading && i.downloadedBytes==0) return 'Waiting for the client — no bytes on disk yet. Is the client saving to mainali_roll/downloads?';
+  return switch(i.status){ DownloadStatus.downloading=>'$base · ${formatBytes(i.speed.round())}/s on disk', DownloadStatus.paused=>'$base · paused', DownloadStatus.failed=>'failed', DownloadStatus.completed=>'completed · ${formatBytes(i.totalBytes)}', _=>'$base · ${i.status.name}' }; }
 class _DownloadTile extends StatelessWidget { final DownloadItem item; const _DownloadTile({required this.item});
   Future<void> _confirmDelete(BuildContext context) async {
     final go=await showDialog<bool>(context:context, builder:(_)=>AlertDialog(
@@ -159,8 +159,8 @@ class _DownloadTile extends StatelessWidget { final DownloadItem item; const _Do
     return Card(margin:const EdgeInsets.symmetric(horizontal:12,vertical:6), child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,12), child:Column(crossAxisAlignment:CrossAxisAlignment.start, children:[
       Row(crossAxisAlignment:CrossAxisAlignment.start, children:[
         Expanded(child:Text(item.name, maxLines:2, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w600, fontSize:15))),
-        if(item.status==DownloadStatus.downloading||item.status==DownloadStatus.queued) IconButton(icon:const Icon(Icons.pause_circle_outline), tooltip:'Pause', onPressed:()=>queue.pause(item)),
-        if(item.status==DownloadStatus.paused||item.status==DownloadStatus.failed) IconButton(icon:const Icon(Icons.play_circle_outline), tooltip:'Resume', onPressed:()=>queue.resume(item)),
+        if(item.status==DownloadStatus.downloading||item.status==DownloadStatus.queued) IconButton(icon:const Icon(Icons.open_in_new), tooltip:'Open in torrent client', onPressed:()=>queue.openInClient(item)),
+        if(item.status==DownloadStatus.paused||item.status==DownloadStatus.failed) IconButton(icon:const Icon(Icons.play_circle_outline), tooltip:'Resume in client', onPressed:()=>queue.resume(item)),
         IconButton(icon:const Icon(Icons.delete_outline), tooltip:'Remove', onPressed:()=>_confirmDelete(context)),
       ]),
       const SizedBox(height:4),
@@ -224,4 +224,4 @@ class _SettingsScreenState extends State<SettingsScreen> { late final _dir=TextE
     const ListTile(contentPadding:EdgeInsets.zero, title:Text('About'), subtitle:Text('MAINALI -ROLL 1.13.0 — a Flutter port of torlink by bairon (MIT). Your files stay on your device; nothing routes through a central server.')),
   ])); }
 class _HelpDialog extends StatelessWidget { const _HelpDialog();
-  @override Widget build(BuildContext context)=>AlertDialog(title:const Text('How it works'), content:const SingleChildScrollView(child:Text('SEARCH — results stream in source by source; an offline source never sinks the rest. Lists load lazily and old searches are cancelled, to save memory and battery.\n\nDIRECT STREAM — tap the play button on a video result. The client fetches pieces in playback order into mainali_roll/stream_cache, and the video opens in VLC automatically if VLC is installed — otherwise you pick a player. No waiting for the full download.\n\nDOWNLOADS — run inside the app (built-in libtorrent engine) and save to local storage in mainali_roll/downloads, with live progress, speed and peers in the Downloads tab. Keep the app open while downloading; after a restart, tap Resume and the engine rechecks pieces already on disk instead of starting over.\n\nCACHE — Settings → Streaming cache sets how much is buffered forward (default 256 MB) and kept back (default 124 MB), and Clear stream cache frees it.\n\nSEEDING — finished downloads keep seeding from the app while it stays open. Even a few minutes helps the next person.', style:TextStyle(height:1.6))), actions:[TextButton(onPressed:()=>Navigator.pop(context), child:const Text('Close'))]); }
+  @override Widget build(BuildContext context)=>AlertDialog(title:const Text('How it works'), content:const SingleChildScrollView(child:Text('SEARCH — results stream in source by source; an offline source never sinks the rest. Lists load lazily and old searches are cancelled, to save memory and battery.\n\nDIRECT STREAM — tap the play button on a video result. The client fetches pieces in playback order into mainali_roll/stream_cache, and the video opens in VLC automatically if VLC is installed — otherwise you pick a player. No waiting for the full download.\n\nDOWNLOADS — a real torrent client (LibreTorrent recommended) does the transfer into mainali_roll/downloads. This app measures the actual bytes on disk, so the Downloads tab shows a real progress bar and speed. Pause/resume live in the client — Android does not let one app control another.\n\nCACHE — Settings → Streaming cache sets how much is buffered forward (default 256 MB) and kept back (default 124 MB), and Clear stream cache frees it.\n\nSEEDING — finished downloads keep seeding from your torrent client until you stop them there. Even a few minutes helps the next person.', style:TextStyle(height:1.6))), actions:[TextButton(onPressed:()=>Navigator.pop(context), child:const Text('Close'))]); }

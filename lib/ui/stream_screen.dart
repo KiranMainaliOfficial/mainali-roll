@@ -2,7 +2,7 @@ import 'package:flutter/material.dart'; import 'package:file_picker/file_picker.
 import '../globals.dart'; import '../models/torrent_result.dart'; import '../util/format.dart';
 import '../services/stream_service.dart'; import '../services/player_launcher.dart'; import '../services/storage_service.dart';
 
-/// Direct Stream screen: the in-app engine is fetching this torrent; this screen
+/// Direct Stream screen: the torrent client is fetching this torrent; this screen
 /// watches the stream cache grow, enforces the cache budget, and — the moment a
 /// playable file exists — opens it in VLC automatically if VLC is installed.
 /// If VLC is missing, it asks the user to pick an external player. No fake buffering bars:
@@ -17,7 +17,7 @@ class _StreamScreenState extends State<StreamScreen> {
     await CacheManager.enforceLimit(cacheDir, settings.totalCacheMb);
     await queue.add(widget.result, dir:'${cacheDir.path}/${widget.result.infoHash}');
     final s=await streamService.start(widget.result);
-    if(mounted) setState((){ _session=s; _status='In-app engine started. Waiting for metadata + first pieces…'; });
+    if(mounted) setState((){ _session=s; _status='Sent to your torrent client. Waiting for metadata + first pieces…'; });
     streamService.changes.listen((s) async {
       if(!mounted) return;
       setState((){ _session=s; _status= s.mediaFile==null ? 'Waiting for metadata + first pieces…' : 'Streaming — ${formatBytes(s.mediaBytes)} buffered so far'; });
