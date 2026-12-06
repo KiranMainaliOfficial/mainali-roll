@@ -1,7 +1,7 @@
 name: torlink_mobile
 description: "MAINALI -ROLL — curated torrent search and streaming, straight from your phone. A Flutter port of baairon/torlink (MIT)."
 publish_to: "none"
-version: 1.13.0+11300
+version: 1.14.0+11400
 environment:
   sdk: ">=3.4.0 <4.0.0"
   flutter: ">=3.22.0"
@@ -13,6 +13,9 @@ dependencies:
   shared_preferences: ^2.3.2
   share_plus: ^13.3.1
   file_picker: ^13.5.0
+  dtorrent_task_v2: ^0.5.4   # pure-Dart in-app torrent engine (no native build)
+  b_encode_decode: ^1.0.5
+  events_emitter2: ^1.0.4
   crypto: ^3.0.3
   xml: ^6.5.0
   path_provider: ^2.1.4

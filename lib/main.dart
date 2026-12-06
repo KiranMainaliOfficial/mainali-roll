@@ -59,7 +59,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void _showDirectAdd(ParsedMagnet p){
     showModalBottomSheet(context:context, builder:(_)=>Padding(padding:const EdgeInsets.all(24), child: Column(mainAxisSize:MainAxisSize.min, crossAxisAlignment:CrossAxisAlignment.start, children:[
       const Text('Magnet / infohash detected', style:TextStyle(fontSize:18,fontWeight:FontWeight.bold)), const SizedBox(height:8), Text(p.name, maxLines:2, overflow:TextOverflow.ellipsis), const SizedBox(height:16),
-      FilledButton.icon(onPressed:() async { await queue.addMagnet(p.magnet,p.name,p.infoHash,dir:settings.downloadDir); if(mounted){ Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Sent to your torrent client'))); } }, icon:const Icon(Icons.download), label:const Text('Download')),
+      FilledButton.icon(onPressed:() async { await queue.addMagnet(p.magnet,p.name,p.infoHash,dir:settings.downloadDir); if(mounted){ Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Download started — see Downloads'))); } }, icon:const Icon(Icons.download), label:const Text('Download')),
     ])));
   }
   Future<void> _pickTorrentFile() async {
@@ -69,7 +69,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if(picked.isEmpty) return; final path=picked.first.path; if(path==null) return;
     final bytes=await File(path).readAsBytes(); final info=parseTorrentFile(bytes);
     if(info==null){ if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Could not read that .torrent file'))); return; }
-    await queue.addMagnet(buildMagnet(info.infoHash, info.name), info.name, info.infoHash, dir:settings.downloadDir);
+    await queue.addTorrentFile(path, info.name, info.infoHash, dir:settings.downloadDir);
     if(mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Added ${info.name}')));
   }
   @override void dispose(){ _generation++; _controller.dispose(); super.dispose(); }
@@ -105,7 +105,7 @@ class _ResultCard extends StatelessWidget { final TorrentResult result; final St
         _pill(tag.$1, Color(tag.$2)), Text(formatBytes(result.sizeBytes)), Row(mainAxisSize:MainAxisSize.min, children:[const Icon(Icons.arrow_upward,size:13,color:TorlinkColors.good), Text(' ${result.seeders}')]), Row(mainAxisSize:MainAxisSize.min, children:[const Icon(Icons.arrow_downward,size:13,color:TorlinkColors.warn), Text(' ${result.leechers}')]), if(formatAge(result.added).isNotEmpty) Text(formatAge(result.added)) ])),
       trailing: Wrap(spacing:2, children:[
         if(_isVideo) IconButton(icon:const Icon(Icons.play_circle_fill, color:TorlinkColors.accent), tooltip:'Direct Stream', onPressed:()=>Navigator.push(context, MaterialPageRoute(builder:(_)=>StreamScreen(result:result)))),
-        IconButton(icon:Icon(queue.contains(result.infoHash)?Icons.check:Icons.download), tooltip:'Download', onPressed:() async { await queue.add(result, dir:dir); if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Sent to your torrent client — see Downloads'))); }),
+        IconButton(icon:Icon(queue.contains(result.infoHash)?Icons.check:Icons.download), tooltip:'Download', onPressed:() async { await queue.add(result, dir:dir); if(context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Download started — see Downloads'))); }),
       ]),
       onTap:()=>showModalBottomSheet(context:context, isScrollControlled:true, builder:(_)=>_DetailSheet(result:result, dir:dir)),
     )); }
@@ -134,26 +134,44 @@ class DownloadsScreen extends StatelessWidget { const DownloadsScreen({super.key
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:queue, builder:(_,__) {
     final items=queue.active;
     return Column(crossAxisAlignment:CrossAxisAlignment.start, children:[ const Padding(padding:EdgeInsets.all(16), child:Text('Downloads', style:TextStyle(fontSize:22,fontWeight:FontWeight.bold))),
-      if(items.isEmpty) const Expanded(child:Center(child:Text('Nothing downloading yet.\nTransfers run in your torrent client;\nthis list is your queue and history.', textAlign:TextAlign.center, style:TextStyle(height:1.6))))
+      if(items.isEmpty) const Expanded(child:Center(child:Text('Nothing downloading yet.\nDownloads run inside the app and save\nto local storage. Progress shows here.', textAlign:TextAlign.center, style:TextStyle(height:1.6))))
       else Expanded(child:ListView.builder(itemCount:items.length, itemBuilder:(_,i)=>_DownloadTile(item:items[i]))) ]); }); }
 class SeedingScreen extends StatelessWidget { const SeedingScreen({super.key});
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:queue, builder:(_,__) {
     final items=queue.completed;
     return Column(crossAxisAlignment:CrossAxisAlignment.start, children:[ const Padding(padding:EdgeInsets.all(16), child:Text('Seeding', style:TextStyle(fontSize:22,fontWeight:FontWeight.bold))),
-      const Padding(padding:EdgeInsets.symmetric(horizontal:16), child:Text('Finished downloads keep seeding in your torrent client — that is what keeps the network alive. Pause or stop them there, or mark them here.')),
+      const Padding(padding:EdgeInsets.symmetric(horizontal:16), child:Text('Finished downloads seed from the app while it stays open — that is what keeps the network alive.')),
       if(items.isEmpty) const Expanded(child:Center(child:Text('Nothing finished yet.')))
       else Expanded(child:ListView.builder(itemCount:items.length, itemBuilder:(_,i)=>ListTile(title:Text(items[i].name, maxLines:2, overflow:TextOverflow.ellipsis), subtitle:Text(formatBytes(items[i].totalBytes)), trailing:IconButton(icon:const Icon(Icons.delete_outline), onPressed:()=>queue.remove(items[i]))))) ]); }); }
+String _dlStats(DownloadItem i){ final pct=(i.progress*100).toStringAsFixed(1); final base='$pct% · ${formatBytes(i.downloadedBytes)} / ${formatBytes(i.totalBytes)}';
+  if(i.status==DownloadStatus.downloading && i.downloadedBytes==0 && i.peers==0) return 'Fetching metadata — finding peers…';
+  return switch(i.status){ DownloadStatus.downloading=>'$base · ${formatBytes(i.speed.round())}/s · ${i.peers} peers', DownloadStatus.paused=>'$base · paused', DownloadStatus.failed=>'failed', DownloadStatus.completed=>'completed · ${formatBytes(i.totalBytes)}', _=>'$base · ${i.status.name}' }; }
 class _DownloadTile extends StatelessWidget { final DownloadItem item; const _DownloadTile({required this.item});
-  @override Widget build(BuildContext context)=>Card(margin:const EdgeInsets.symmetric(horizontal:12,vertical:4), child:ListTile(
-    title:Text(item.name, maxLines:2, overflow:TextOverflow.ellipsis),
-    subtitle: Text(item.error??'${item.status.name} · ${formatBytes(item.totalBytes)} · saves to ${item.dir}'),
-    trailing: Wrap(spacing:4, children:[
-      if(item.status==DownloadStatus.downloading||item.status==DownloadStatus.queued) IconButton(icon:const Icon(Icons.pause), tooltip:'Pause', onPressed:()=>queue.pause(item)),
-      if(item.status==DownloadStatus.paused||item.status==DownloadStatus.failed) IconButton(icon:const Icon(Icons.play_arrow), tooltip:'Resume / reopen in client', onPressed:()=>queue.resume(item)),
-      if(item.status!=DownloadStatus.completed) IconButton(icon:const Icon(Icons.check), tooltip:'Mark downloaded', onPressed:()=>queue.markCompleted(item)),
-      IconButton(icon:const Icon(Icons.copy), tooltip:'Copy magnet', onPressed:(){ Clipboard.setData(ClipboardData(text:item.magnet)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Magnet copied'))); }),
-      IconButton(icon:const Icon(Icons.delete_outline), onPressed:()=>queue.remove(item)),
+  Future<void> _confirmDelete(BuildContext context) async {
+    final go=await showDialog<bool>(context:context, builder:(_)=>AlertDialog(
+      title:const Text('Remove download?'),
+      content:Text('Remove "${item.name}" from Downloads?\n\nFiles already downloaded stay in mainali_roll/downloads — only the list entry and the transfer are removed.'),
+      actions:[ TextButton(onPressed:()=>Navigator.pop(context,false), child:const Text('Cancel')),
+                FilledButton(onPressed:()=>Navigator.pop(context,true), style:FilledButton.styleFrom(backgroundColor:Theme.of(context).colorScheme.error), child:const Text('Remove')) ]));
+    if(go==true) await queue.remove(item);
+  }
+  @override Widget build(BuildContext context){ final cs=Theme.of(context).colorScheme; final pct=(item.progress*100).toStringAsFixed(1);
+    return Card(margin:const EdgeInsets.symmetric(horizontal:12,vertical:6), child:Padding(padding:const EdgeInsets.fromLTRB(16,12,16,12), child:Column(crossAxisAlignment:CrossAxisAlignment.start, children:[
+      Row(crossAxisAlignment:CrossAxisAlignment.start, children:[
+        Expanded(child:Text(item.name, maxLines:2, overflow:TextOverflow.ellipsis, style:const TextStyle(fontWeight:FontWeight.w600, fontSize:15))),
+        if(item.status==DownloadStatus.downloading||item.status==DownloadStatus.queued) IconButton(icon:const Icon(Icons.pause_circle_outline), tooltip:'Pause', onPressed:()=>queue.pause(item)),
+        if(item.status==DownloadStatus.paused||item.status==DownloadStatus.failed) IconButton(icon:const Icon(Icons.play_circle_outline), tooltip:'Resume', onPressed:()=>queue.resume(item)),
+        IconButton(icon:const Icon(Icons.delete_outline), tooltip:'Remove', onPressed:()=>_confirmDelete(context)),
+      ]),
+      const SizedBox(height:4),
+      Row(children:[ Text('$pct%', style:TextStyle(fontSize:20, fontWeight:FontWeight.w800, color:cs.primary)), const SizedBox(width:10),
+        Text(item.status.name, style:TextStyle(color:cs.onSurfaceVariant)) ]),
+      const SizedBox(height:8),
+      ClipRRect(borderRadius:BorderRadius.circular(4), child:LinearProgressIndicator(value:item.totalBytes>0?item.progress.clamp(0,1):null, minHeight:8, backgroundColor:cs.surfaceContainerHighest, color:cs.primary)),
+      const SizedBox(height:8),
+      Text(item.error??_dlStats(item), style:TextStyle(color:item.error!=null?cs.error:cs.onSurfaceVariant, fontSize:13)),
     ]))); }
+}
 
 // ---------------- Settings ----------------
 class SettingsScreen extends StatefulWidget { const SettingsScreen({super.key}); @override State<SettingsScreen> createState()=>_SettingsScreenState(); }
@@ -206,4 +224,4 @@ class _SettingsScreenState extends State<SettingsScreen> { late final _dir=TextE
     const ListTile(contentPadding:EdgeInsets.zero, title:Text('About'), subtitle:Text('MAINALI -ROLL 1.13.0 — a Flutter port of torlink by bairon (MIT). Your files stay on your device; nothing routes through a central server.')),
   ])); }
 class _HelpDialog extends StatelessWidget { const _HelpDialog();
-  @override Widget build(BuildContext context)=>AlertDialog(title:const Text('How it works'), content:const SingleChildScrollView(child:Text('SEARCH — results stream in source by source; an offline source never sinks the rest. Lists load lazily and old searches are cancelled, to save memory and battery.\n\nDIRECT STREAM — tap the play button on a video result. The client fetches pieces in playback order into mainali_roll/stream_cache, and the video opens in VLC automatically if VLC is installed — otherwise you pick a player. No waiting for the full download.\n\nDOWNLOADS — handed to your torrent client (Flud, LibreTorrent, …) and recorded here so your queue survives restarts. Point your client\'s save folder at mainali_roll/downloads.\n\nCACHE — Settings → Streaming cache sets how much is buffered forward (default 256 MB) and kept back (default 124 MB), and Clear stream cache frees it.\n\nSEEDING — finished downloads keep seeding in your client until you stop them there. Even a few minutes helps the next person.', style:TextStyle(height:1.6))), actions:[TextButton(onPressed:()=>Navigator.pop(context), child:const Text('Close'))]); }
+  @override Widget build(BuildContext context)=>AlertDialog(title:const Text('How it works'), content:const SingleChildScrollView(child:Text('SEARCH — results stream in source by source; an offline source never sinks the rest. Lists load lazily and old searches are cancelled, to save memory and battery.\n\nDIRECT STREAM — tap the play button on a video result. The client fetches pieces in playback order into mainali_roll/stream_cache, and the video opens in VLC automatically if VLC is installed — otherwise you pick a player. No waiting for the full download.\n\nDOWNLOADS — run inside the app (built-in libtorrent engine) and save to local storage in mainali_roll/downloads, with live progress, speed and peers in the Downloads tab. Keep the app open while downloading; after a restart, tap Resume and the engine rechecks pieces already on disk instead of starting over.\n\nCACHE — Settings → Streaming cache sets how much is buffered forward (default 256 MB) and kept back (default 124 MB), and Clear stream cache frees it.\n\nSEEDING — finished downloads keep seeding from the app while it stays open. Even a few minutes helps the next person.', style:TextStyle(height:1.6))), actions:[TextButton(onPressed:()=>Navigator.pop(context), child:const Text('Close'))]); }
